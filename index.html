@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>필름 필터 프로토타입</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="app-header">
+    <h1>필름 필터 프로토타입 v1</h1>
+    <p class="subtitle">사진을 올리고 필름 감성 필터를 입혀보세요</p>
+  </header>
+
+  <main>
+    <section id="dropzone" class="dropzone">
+      <input type="file" id="fileInput" accept="image/*" hidden />
+      <div class="dropzone-inner">
+        <p class="dropzone-title">사진을 드래그하거나 클릭해서 업로드</p>
+        <p class="dropzone-hint">JPG / PNG · 긴 변 기준 2400px로 자동 축소되어 처리됩니다</p>
+      </div>
+    </section>
+
+    <section id="editor" class="editor hidden">
+      <div class="compare-wrap">
+        <div id="compareContainer" class="compare-container">
+          <canvas id="canvasBefore"></canvas>
+          <canvas id="canvasAfter"></canvas>
+          <div id="dividerLine" class="divider-line"></div>
+          <div id="dividerHandle" class="divider-handle">
+            <span>◂ ▸</span>
+          </div>
+          <div class="label label-before">BEFORE</div>
+          <div class="label label-after">AFTER</div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="filter-select">
+          <button class="filter-btn" data-filter="studio-flash">
+            <span class="filter-name">스튜디오 플래시</span>
+            <span class="filter-desc">하이키 · 뉴트럴~쿨톤</span>
+          </button>
+          <button class="filter-btn" data-filter="kodak-gold200">
+            <span class="filter-name">코닥 골드200</span>
+            <span class="filter-desc">웜톤 · 중간 그레인</span>
+          </button>
+          <button class="filter-btn" data-filter="fuji-superia400">
+            <span class="filter-name">후지 수페리아400</span>
+            <span class="filter-desc">쿨톤 · 고콘트라스트</span>
+          </button>
+        </div>
+
+        <div class="intensity-row">
+          <label for="intensitySlider">강도</label>
+          <input type="range" id="intensitySlider" min="0" max="100" value="100" />
+          <span id="intensityValue">100%</span>
+        </div>
+
+        <div class="action-row">
+          <button id="resetBtn" class="secondary-btn">다른 사진 선택</button>
+          <button id="downloadBtn" class="primary-btn">결과 다운로드</button>
+        </div>
+        <p id="statusText" class="status-text"></p>
+      </div>
+    </section>
+  </main>
+
+  <script src="filters.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

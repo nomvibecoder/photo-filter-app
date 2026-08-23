@@ -1,0 +1,269 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  background: #111214;
+  color: #f2f2f0;
+  min-height: 100vh;
+}
+
+.app-header {
+  text-align: center;
+  padding: 28px 16px 12px;
+}
+
+.app-header h1 {
+  margin: 0 0 6px;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.subtitle {
+  margin: 0;
+  color: #9a9a96;
+  font-size: 13px;
+}
+
+main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+/* ---------- Dropzone ---------- */
+
+.dropzone {
+  border: 2px dashed #3a3a3d;
+  border-radius: 16px;
+  padding: 60px 20px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.dropzone:hover,
+.dropzone.dragover {
+  border-color: #8a8a86;
+  background: #1a1a1c;
+}
+
+.dropzone-title {
+  font-size: 16px;
+  margin: 0 0 8px;
+}
+
+.dropzone-hint {
+  font-size: 12px;
+  color: #7a7a76;
+  margin: 0;
+}
+
+/* ---------- Editor ---------- */
+
+.editor.hidden,
+.dropzone.hidden {
+  display: none;
+}
+
+.compare-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 20px;
+}
+
+.compare-container {
+  position: relative;
+  max-width: 100%;
+  max-height: 70vh;
+  overflow: hidden;
+  border-radius: 12px;
+  user-select: none;
+  touch-action: none;
+  background: #000;
+}
+
+.compare-container canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  width: auto;
+  height: auto;
+}
+
+#canvasBefore {
+  position: relative;
+}
+
+#canvasAfter {
+  position: absolute;
+  top: 0;
+  left: 0;
+  clip-path: inset(0 0 0 50%);
+}
+
+.divider-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  background: rgba(255, 255, 255, 0.9);
+  pointer-events: none;
+}
+
+.divider-handle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 36px;
+  height: 36px;
+  margin-left: -18px;
+  margin-top: -18px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.95);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: ew-resize;
+  font-size: 11px;
+  color: #111;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.label {
+  position: absolute;
+  top: 10px;
+  padding: 3px 8px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.label-before {
+  left: 10px;
+}
+
+.label-after {
+  right: 10px;
+}
+
+/* ---------- Controls ---------- */
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.filter-select {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.filter-btn {
+  background: #1c1c1f;
+  border: 1.5px solid #2c2c2f;
+  border-radius: 10px;
+  padding: 10px 8px;
+  color: #f2f2f0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.filter-btn:hover {
+  border-color: #55554f;
+}
+
+.filter-btn.active {
+  border-color: #e8e2d0;
+  background: #24241f;
+}
+
+.filter-name {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.filter-desc {
+  font-size: 10.5px;
+  color: #93938d;
+}
+
+.intensity-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.intensity-row label {
+  color: #b0b0ac;
+  min-width: 32px;
+}
+
+.intensity-row input[type="range"] {
+  flex: 1;
+  accent-color: #e8e2d0;
+}
+
+#intensityValue {
+  min-width: 40px;
+  text-align: right;
+  color: #d8d8d2;
+  font-variant-numeric: tabular-nums;
+}
+
+.action-row {
+  display: flex;
+  gap: 10px;
+}
+
+.primary-btn,
+.secondary-btn {
+  flex: 1;
+  padding: 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  border: none;
+}
+
+.primary-btn {
+  background: #e8e2d0;
+  color: #111;
+}
+
+.primary-btn:hover {
+  background: #f5efdd;
+}
+
+.secondary-btn {
+  background: transparent;
+  color: #cfcfca;
+  border: 1.5px solid #3a3a3d;
+}
+
+.secondary-btn:hover {
+  border-color: #6a6a66;
+}
+
+.status-text {
+  text-align: center;
+  font-size: 12px;
+  color: #8a8a86;
+  min-height: 16px;
+  margin: 0;
+}
