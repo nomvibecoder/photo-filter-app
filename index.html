@@ -57,6 +57,24 @@
           <span id="intensityValue">100%</span>
         </div>
 
+        <div class="advanced-section">
+          <button type="button" id="advancedToggle" class="advanced-toggle" aria-expanded="false">
+            세부 조정 <span class="advanced-toggle-arrow">▾</span>
+          </button>
+          <div id="advancedPanel" class="advanced-panel hidden">
+            <div class="intensity-row">
+              <label for="grainSlider">그레인</label>
+              <input type="range" id="grainSlider" min="0" max="100" value="100" />
+              <span id="grainValue">100%</span>
+            </div>
+            <div class="intensity-row">
+              <label for="vignetteSlider">비네팅</label>
+              <input type="range" id="vignetteSlider" min="0" max="100" value="0" />
+              <span id="vignetteValue">0%</span>
+            </div>
+          </div>
+        </div>
+
         <div class="action-row">
           <button id="resetBtn" class="secondary-btn">다른 사진 선택</button>
           <button id="downloadBtn" class="primary-btn">결과 다운로드</button>

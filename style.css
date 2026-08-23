@@ -225,6 +225,52 @@ main {
   font-variant-numeric: tabular-nums;
 }
 
+.advanced-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.advanced-toggle {
+  align-self: flex-start;
+  background: transparent;
+  border: none;
+  padding: 2px 0;
+  color: #9a9a96;
+  font-size: 12.5px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.advanced-toggle:hover {
+  color: #d8d8d2;
+}
+
+.advanced-toggle-arrow {
+  display: inline-block;
+  transition: transform 0.15s ease;
+}
+
+.advanced-toggle.open .advanced-toggle-arrow {
+  transform: rotate(180deg);
+}
+
+.advanced-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #2c2c2f;
+  border-radius: 10px;
+  background: #1a1a1c;
+}
+
+.advanced-panel.hidden {
+  display: none;
+}
+
 .action-row {
   display: flex;
   gap: 10px;

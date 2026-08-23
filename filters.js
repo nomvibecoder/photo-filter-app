@@ -82,17 +82,43 @@ function generateGrain(width, height, amount, scale) {
 }
 
 /**
+ * 사진 중심에서 멀어질수록(모서리로 갈수록) 어두워지는 배율(0~1)을 계산한다.
+ * vignettePct가 0이면 항상 1(효과 없음)을 반환한다.
+ */
+function vignetteFactor(x, y, cx, cy, maxDist, vignetteStrength) {
+  const dx = x - cx;
+  const dy = y - cy;
+  const dist = Math.sqrt(dx * dx + dy * dy) / maxDist; // 0(중심) ~ 1(모서리)
+  const falloff = Math.pow(Math.min(1, Math.max(0, dist)), 2.2);
+  return 1 - falloff * vignetteStrength * 0.7; // 최대치(100%, 정중앙 대비 모서리)에서 약 70% 감광
+}
+
+/**
  * ImageData에 필터를 적용한다. intensity는 0~100.
  * 원본과 완전히 필터를 적용한 결과를 intensity 비율로 선형 블렌딩한다.
+ *
+ * options.grainPct (0~100, 기본 100): 필터 프리셋이 원래 쓰던 그레인 양에 곱해지는 비율.
+ *   100이면 프리셋 원래 그레인과 동일, 0이면 그레인 없음.
+ * options.vignettePct (0~100, 기본 0): 모서리 비네팅 강도. 0이면 비네팅 없음(기존 결과와 동일).
  */
-function applyFilter(srcImageData, filterKey, intensityPct) {
+function applyFilter(srcImageData, filterKey, intensityPct, options) {
   const params = FILTERS[filterKey];
   if (!params) throw new Error("Unknown filter: " + filterKey);
+  const opts = options || {};
   const intensity = clamp255(intensityPct) / 100; // 0~1 (0~100 범위 재사용해 clamp)
+  const grainPct = opts.grainPct == null ? 100 : Math.min(100, Math.max(0, opts.grainPct));
+  const vignettePct = opts.vignettePct == null ? 0 : Math.min(100, Math.max(0, opts.vignettePct));
   const { width, height, data } = srcImageData;
   const out = new Uint8ClampedArray(data.length);
 
-  const grain = generateGrain(width, height, params.grain.amount, params.grain.scale);
+  const grainAmount = params.grain.amount * (grainPct / 100);
+  const grain = generateGrain(width, height, grainAmount, params.grain.scale);
+
+  const vignetteEnabled = vignettePct > 0;
+  const vignetteStrength = vignettePct / 100;
+  const cx = (width - 1) / 2;
+  const cy = (height - 1) / 2;
+  const maxDist = Math.sqrt(cx * cx + cy * cy) || 1;
 
   for (let p = 0, i = 0; i < data.length; i += 4, p++) {
     const or_ = data[i], og = data[i + 1], ob = data[i + 2], oa = data[i + 3];
@@ -131,6 +157,16 @@ function applyFilter(srcImageData, filterKey, intensityPct) {
     r += gval;
     g += gval;
     b += gval;
+
+    // 비네팅 (모서리로 갈수록 어둡게, 곱셈 방식)
+    if (vignetteEnabled) {
+      const x = p % width;
+      const y = (p / width) | 0;
+      const vf = vignetteFactor(x, y, cx, cy, maxDist, vignetteStrength);
+      r *= vf;
+      g *= vf;
+      b *= vf;
+    }
 
     r = clamp255(r);
     g = clamp255(g);

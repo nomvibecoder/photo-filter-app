@@ -15,6 +15,12 @@ const dividerHandle = document.getElementById("dividerHandle");
 const filterButtons = document.querySelectorAll(".filter-btn");
 const intensitySlider = document.getElementById("intensitySlider");
 const intensityValue = document.getElementById("intensityValue");
+const advancedToggle = document.getElementById("advancedToggle");
+const advancedPanel = document.getElementById("advancedPanel");
+const grainSlider = document.getElementById("grainSlider");
+const grainValue = document.getElementById("grainValue");
+const vignetteSlider = document.getElementById("vignetteSlider");
+const vignetteValue = document.getElementById("vignetteValue");
 const downloadBtn = document.getElementById("downloadBtn");
 const resetBtn = document.getElementById("resetBtn");
 const statusText = document.getElementById("statusText");
@@ -22,10 +28,26 @@ const statusText = document.getElementById("statusText");
 const ctxBefore = canvasBefore.getContext("2d");
 const ctxAfter = canvasAfter.getContext("2d");
 
+// 세부 조정(그레인/비네팅) 기본값. 그레인 100%는 "필터 프리셋 원래 그레인 그대로"를 뜻하고,
+// 비네팅 0%는 "비네팅 없음(기존 결과와 동일)"을 뜻한다. 필터를 바꾸거나 새 사진을 올리면 이 값으로 리셋된다.
+const DEFAULT_GRAIN_PCT = 100;
+const DEFAULT_VIGNETTE_PCT = 0;
+
 let originalImageData = null; // 작업 해상도의 원본 픽셀 데이터
 let currentFilter = DEFAULT_FILTER;
 let currentIntensity = 100;
+let currentGrainPct = DEFAULT_GRAIN_PCT;
+let currentVignettePct = DEFAULT_VIGNETTE_PCT;
 let renderTimer = null;
+
+function resetAdvancedSettings() {
+  currentGrainPct = DEFAULT_GRAIN_PCT;
+  currentVignettePct = DEFAULT_VIGNETTE_PCT;
+  grainSlider.value = String(DEFAULT_GRAIN_PCT);
+  grainValue.textContent = DEFAULT_GRAIN_PCT + "%";
+  vignetteSlider.value = String(DEFAULT_VIGNETTE_PCT);
+  vignetteValue.textContent = DEFAULT_VIGNETTE_PCT + "%";
+}
 
 // ---------- 업로드 (드래그앤드롭 + 파일선택) ----------
 
@@ -86,6 +108,7 @@ function setupCanvases(img) {
   dropzone.classList.add("hidden");
   editor.classList.remove("hidden");
 
+  resetAdvancedSettings(); // 새 사진을 올리면 세부 조정도 기본값으로
   resetDivider();
   render();
 }
@@ -98,6 +121,7 @@ filterButtons.forEach((btn) => {
     filterButtons.forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     currentFilter = btn.dataset.filter;
+    resetAdvancedSettings(); // 필터를 바꾸면 세부 조정도 기본값으로 리셋
     render();
   });
 });
@@ -107,6 +131,27 @@ filterButtons.forEach((btn) => {
 intensitySlider.addEventListener("input", () => {
   currentIntensity = Number(intensitySlider.value);
   intensityValue.textContent = currentIntensity + "%";
+  scheduleRender();
+});
+
+// ---------- 세부 조정 (그레인 / 비네팅) ----------
+
+advancedToggle.addEventListener("click", () => {
+  const willOpen = advancedPanel.classList.contains("hidden");
+  advancedPanel.classList.toggle("hidden", !willOpen);
+  advancedToggle.classList.toggle("open", willOpen);
+  advancedToggle.setAttribute("aria-expanded", String(willOpen));
+});
+
+grainSlider.addEventListener("input", () => {
+  currentGrainPct = Number(grainSlider.value);
+  grainValue.textContent = currentGrainPct + "%";
+  scheduleRender();
+});
+
+vignetteSlider.addEventListener("input", () => {
+  currentVignettePct = Number(vignetteSlider.value);
+  vignetteValue.textContent = currentVignettePct + "%";
   scheduleRender();
 });
 
@@ -120,7 +165,10 @@ function render() {
   statusText.textContent = "처리 중...";
   // 다음 프레임에 실행해서 슬라이더 UI가 먼저 반영되게 함
   requestAnimationFrame(() => {
-    const result = applyFilter(originalImageData, currentFilter, currentIntensity);
+    const result = applyFilter(originalImageData, currentFilter, currentIntensity, {
+      grainPct: currentGrainPct,
+      vignettePct: currentVignettePct,
+    });
     ctxAfter.putImageData(result, 0, 0);
     statusText.textContent = "";
   });
