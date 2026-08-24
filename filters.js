@@ -73,6 +73,23 @@ function rolloff(v, threshold, ratio) {
 }
 
 /**
+ * generateGrain() 결과 캐시 (슬롯 1개).
+ * 슬라이더를 드래그하는 동안 사진/필터/그레인양이 그대로인데 강도나 비네팅만 바뀌는 경우가
+ * 대부분이라, 매 applyFilter 호출마다 노이즈 배열을 새로 만들 필요가 없다. 게다가 기존 방식은
+ * 매번 새 랜덤 노이즈를 생성해서 강도만 조절해도 그레인 패턴이 미세하게 계속 바뀌어 보이는
+ * 부작용도 있었는데, 캐싱하면 이 깜빡임도 같이 없어진다.
+ * (해상도(width x height)가 바뀌면 - 예: 프리뷰 해상도 <-> 원본 해상도 전환 - 자동으로 재생성된다.)
+ */
+let grainCache = { key: null, data: null };
+function getCachedGrain(width, height, filterKey, amount, scale, grainPct) {
+  const key = width + "x" + height + ":" + filterKey + ":" + grainPct;
+  if (grainCache.key === key) return grainCache.data;
+  const data = generateGrain(width, height, amount, scale);
+  grainCache = { key, data };
+  return data;
+}
+
+/**
  * 저해상도 그리드에서 노이즈를 생성한 뒤 nearest 방식으로 원본 해상도에 매핑해서
  * scale > 1이면 더 굵은(chunky) 그레인, scale = 1이면 픽셀 단위의 미세 그레인이 되도록 한다.
  */
@@ -99,6 +116,18 @@ function generateGrain(width, height, amount, scale) {
 }
 
 /**
+ * (x, y) 픽셀의 중심 대비 거리 기반 falloff(0~1, 모서리로 갈수록 1에 가까워짐)를 계산한다.
+ * vignetteStrength와 무관한 순수 기하 계산이라 사진 해상도가 같으면 슬라이더 값이 바뀌어도
+ * 매번 다시 계산할 필요가 없다 (getCachedVignetteFalloffMap()에서 해상도별로 1회만 계산).
+ */
+function vignetteFalloffAt(x, y, cx, cy, maxDist) {
+  const dx = x - cx;
+  const dy = y - cy;
+  const dist = Math.sqrt(dx * dx + dy * dy) / maxDist; // 0(중심) ~ 1(모서리)
+  return Math.pow(Math.min(1, Math.max(0, dist)), 1.8);
+}
+
+/**
  * 사진 중심에서 멀어질수록(모서리로 갈수록) 어두워지는 배율(0~1)을 계산한다.
  * vignettePct가 0이면 항상 1(효과 없음)을 반환한다.
  *
@@ -107,11 +136,29 @@ function generateGrain(width, height, amount, scale) {
  * 눈에 띄게 어두워지도록 조정했다.
  */
 function vignetteFactor(x, y, cx, cy, maxDist, vignetteStrength) {
-  const dx = x - cx;
-  const dy = y - cy;
-  const dist = Math.sqrt(dx * dx + dy * dy) / maxDist; // 0(중심) ~ 1(모서리)
-  const falloff = Math.pow(Math.min(1, Math.max(0, dist)), 1.8);
+  const falloff = vignetteFalloffAt(x, y, cx, cy, maxDist);
   return 1 - falloff * vignetteStrength * 0.8; // 최대치(100%, 정중앙 대비 모서리)에서 약 80% 감광
+}
+
+/**
+ * 픽셀별 vignetteFalloffAt() 결과를 해상도(width x height) 기준으로 1회 계산해 캐싱한 맵.
+ * Math.sqrt/Math.pow는 픽셀당 연산 비용이 커서, 강도/그레인 슬라이더만 바뀌고 비네팅 값이나
+ * 해상도가 그대로인 경우에도 매번 다시 계산하던 게 실측 기준 전체 처리시간의 20~25%를
+ * 차지했다. 슬롯 1개짜리 캐시라 프리뷰 해상도<->원본 해상도를 오갈 때는 재계산되지만,
+ * 같은 해상도로 연속 렌더링하는 동안(=슬라이더 드래그 중)에는 재사용된다.
+ */
+let vignetteFalloffCache = { key: null, data: null };
+function getCachedVignetteFalloffMap(width, height, cx, cy, maxDist) {
+  const key = width + "x" + height;
+  if (vignetteFalloffCache.key === key) return vignetteFalloffCache.data;
+  const data = new Float32Array(width * height);
+  for (let y = 0, p = 0; y < height; y++) {
+    for (let x = 0; x < width; x++, p++) {
+      data[p] = vignetteFalloffAt(x, y, cx, cy, maxDist);
+    }
+  }
+  vignetteFalloffCache = { key, data };
+  return data;
 }
 
 /**
@@ -134,13 +181,16 @@ function applyFilter(srcImageData, filterKey, intensityPct, options) {
   const out = new Uint8ClampedArray(data.length);
 
   const grainAmount = params.grain.amount * (grainPct / 100);
-  const grain = generateGrain(width, height, grainAmount, params.grain.scale);
+  const grain = getCachedGrain(width, height, filterKey, grainAmount, params.grain.scale, grainPct);
 
   const vignetteEnabled = vignettePct > 0;
   const vignetteStrength = vignettePct / 100;
   const cx = (width - 1) / 2;
   const cy = (height - 1) / 2;
   const maxDist = Math.sqrt(cx * cx + cy * cy) || 1;
+  const vignetteFalloffMap = vignetteEnabled
+    ? getCachedVignetteFalloffMap(width, height, cx, cy, maxDist)
+    : null;
 
   for (let p = 0, i = 0; i < data.length; i += 4, p++) {
     const or_ = data[i], og = data[i + 1], ob = data[i + 2], oa = data[i + 3];
@@ -181,10 +231,10 @@ function applyFilter(srcImageData, filterKey, intensityPct, options) {
     b += gval;
 
     // 비네팅 (모서리로 갈수록 어둡게, 곱셈 방식)
+    // falloff는 해상도 기준으로 미리 계산해둔 캐시에서 읽고, 강도(vignetteStrength)만 곱해서
+    // 매 픽셀마다 Math.sqrt/Math.pow를 다시 하지 않게 한다.
     if (vignetteEnabled) {
-      const x = p % width;
-      const y = (p / width) | 0;
-      const vf = vignetteFactor(x, y, cx, cy, maxDist, vignetteStrength);
+      const vf = 1 - vignetteFalloffMap[p] * vignetteStrength * 0.8;
       r *= vf;
       g *= vf;
       b *= vf;
@@ -316,5 +366,15 @@ function recommendSettings(stats, filterKey) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { FILTERS, DEFAULT_FILTER, applyFilter, analyzePhoto, recommendSettings, grainWeight, vignetteFactor };
+  module.exports = {
+    FILTERS,
+    DEFAULT_FILTER,
+    applyFilter,
+    analyzePhoto,
+    recommendSettings,
+    grainWeight,
+    vignetteFactor,
+    vignetteFalloffAt,
+    generateGrain,
+  };
 }

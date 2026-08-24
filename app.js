@@ -2,7 +2,14 @@
  * app.js — UI 로직 (업로드, 필터 선택, 강도 조절, before/after 비교, 다운로드)
  */
 
-const MAX_DIMENSION = 2400; // 긴 변 기준 최대 처리 해상도 (성능 확보용)
+const MAX_DIMENSION = 2400; // 긴 변 기준 최대 처리 해상도 (다운로드/최종 결과용)
+const PREVIEW_MAX_DIMENSION = 800; // 슬라이더 드래그 중 빠른 미리보기용 저해상도
+
+// 터치 기기(모바일)는 저사양인 경우가 많고 손가락으로 슬라이더를 빠르게 움직이는 동안
+// 계속 이벤트가 들어오므로, "손을 뗀 뒤"에 원본 해상도로 한 번 더 정확하게 렌더링하는
+// 타이밍을 데스크톱보다 넉넉하게 준다.
+const isTouchDevice = "ontouchstart" in window || (navigator.maxTouchPoints || 0) > 0;
+const FINAL_RENDER_DELAY_MS = isTouchDevice ? 180 : 90;
 
 const dropzone = document.getElementById("dropzone");
 const fileInput = document.getElementById("fileInput");
@@ -34,13 +41,22 @@ const ctxAfter = canvasAfter.getContext("2d");
 const DEFAULT_GRAIN_PCT = 100;
 const DEFAULT_VIGNETTE_PCT = 0;
 
-let originalImageData = null; // 작업 해상도의 원본 픽셀 데이터
+let originalImageData = null; // 작업 해상도(최대 2400px)의 원본 픽셀 데이터 — 최종/정확한 렌더링용
+let previewImageData = null; // 축소 해상도(최대 800px)의 원본 픽셀 데이터 — 드래그 중 빠른 렌더링용
 let cachedPhotoStats = null; // 현재 업로드된 사진의 analyzePhoto() 결과 (같은 사진이면 재계산 안 함)
 let currentFilter = DEFAULT_FILTER;
 let currentIntensity = 100;
 let currentGrainPct = DEFAULT_GRAIN_PCT;
 let currentVignettePct = DEFAULT_VIGNETTE_PCT;
 let renderTimer = null;
+let previewRafPending = false; // 프리뷰 렌더링용 rAF가 이미 예약돼 있으면 중복 예약하지 않기 위한 플래그
+
+// 프리뷰 해상도로 필터 결과를 그린 뒤 canvasAfter 크기로 확대해서 보여주기 위한 오프스크린 캔버스.
+// DOM에 붙이지 않고 메모리상에서만 사용한다.
+const previewSrcCanvas = document.createElement("canvas");
+const previewSrcCtx = previewSrcCanvas.getContext("2d");
+const previewOutCanvas = document.createElement("canvas");
+const previewOutCtx = previewOutCanvas.getContext("2d");
 
 function resetAdvancedSettings() {
   currentGrainPct = DEFAULT_GRAIN_PCT;
@@ -108,12 +124,27 @@ function setupCanvases(img) {
   originalImageData = ctxBefore.getImageData(0, 0, width, height);
   cachedPhotoStats = analyzePhoto(originalImageData); // 새 사진의 통계는 업로드 시 한 번만 계산해서 캐싱
 
+  // 드래그 중 빠른 미리보기용 축소 해상도 버퍼도 함께 준비 (원본 img에서 직접 축소해서 그림)
+  let pw = width, ph = height;
+  const previewLongSide = Math.max(width, height);
+  if (previewLongSide > PREVIEW_MAX_DIMENSION) {
+    const pr = PREVIEW_MAX_DIMENSION / previewLongSide;
+    pw = Math.round(width * pr);
+    ph = Math.round(height * pr);
+  }
+  previewSrcCanvas.width = pw;
+  previewSrcCanvas.height = ph;
+  previewSrcCtx.drawImage(img, 0, 0, pw, ph);
+  previewImageData = previewSrcCtx.getImageData(0, 0, pw, ph);
+  previewOutCanvas.width = pw;
+  previewOutCanvas.height = ph;
+
   dropzone.classList.add("hidden");
   editor.classList.remove("hidden");
 
   resetAdvancedSettings(); // 새 사진을 올리면 세부 조정도 기본값으로
   resetDivider();
-  render();
+  renderFull();
 }
 
 // ---------- 필터 선택 ----------
@@ -125,7 +156,7 @@ filterButtons.forEach((btn) => {
     btn.classList.add("active");
     currentFilter = btn.dataset.filter;
     resetAdvancedSettings(); // 필터를 바꾸면 세부 조정도 기본값으로 리셋
-    render();
+    renderFull();
   });
 });
 
@@ -183,15 +214,47 @@ autoRecommendBtn.addEventListener("click", () => {
     advancedToggle.setAttribute("aria-expanded", "true");
   }
 
-  render();
+  renderFull();
 });
 
+/**
+ * 슬라이더를 드래그하는 동안 호출된다. 두 단계로 렌더링한다:
+ *  1) 즉시: 축소 해상도(previewImageData)로 빠르게 그려서 손가락/마우스를 움직이는 동안
+ *     버벅임 없이 반응하게 한다 (rAF 1개로 코얼레싱해서 중복 예약 방지).
+ *  2) 마지막 입력 후 FINAL_RENDER_DELAY_MS만큼 조작이 없으면(=드래그가 끝났다고 판단),
+ *     원본 해상도로 한 번 더 정확하게 다시 그려서 최종 품질을 맞춘다.
+ */
 function scheduleRender() {
+  if (!previewRafPending) {
+    previewRafPending = true;
+    requestAnimationFrame(() => {
+      previewRafPending = false;
+      renderPreview();
+    });
+  }
   clearTimeout(renderTimer);
-  renderTimer = setTimeout(render, 30);
+  renderTimer = setTimeout(renderFull, FINAL_RENDER_DELAY_MS);
 }
 
-function render() {
+// 드래그 중 빠른 저해상도 렌더링. previewImageData를 필터링해서 previewOutCanvas에 그린 뒤
+// canvasAfter 크기에 맞게 확대해서 보여준다 (드래그 중이라 살짝 흐려 보이는 건 의도된 트레이드오프).
+function renderPreview() {
+  if (!originalImageData || !previewImageData) return;
+  const result = applyFilter(previewImageData, currentFilter, currentIntensity, {
+    grainPct: currentGrainPct,
+    vignettePct: currentVignettePct,
+  });
+  previewOutCtx.putImageData(result, 0, 0);
+  ctxAfter.drawImage(
+    previewOutCanvas,
+    0, 0, previewOutCanvas.width, previewOutCanvas.height,
+    0, 0, canvasAfter.width, canvasAfter.height
+  );
+}
+
+// 원본(최대 2400px) 해상도로 정확하게 렌더링. 필터/사진 변경 등 단발성 동작과,
+// 드래그가 끝난 뒤 마지막 한 번의 정밀 렌더링에 쓰인다.
+function renderFull() {
   if (!originalImageData) return;
   statusText.textContent = "처리 중...";
   // 다음 프레임에 실행해서 슬라이더 UI가 먼저 반영되게 함
@@ -263,6 +326,7 @@ downloadBtn.addEventListener("click", () => {
 
 resetBtn.addEventListener("click", () => {
   originalImageData = null;
+  previewImageData = null;
   cachedPhotoStats = null;
   fileInput.value = "";
   editor.classList.add("hidden");
