@@ -21,6 +21,7 @@ const grainSlider = document.getElementById("grainSlider");
 const grainValue = document.getElementById("grainValue");
 const vignetteSlider = document.getElementById("vignetteSlider");
 const vignetteValue = document.getElementById("vignetteValue");
+const autoRecommendBtn = document.getElementById("autoRecommendBtn");
 const downloadBtn = document.getElementById("downloadBtn");
 const resetBtn = document.getElementById("resetBtn");
 const statusText = document.getElementById("statusText");
@@ -34,6 +35,7 @@ const DEFAULT_GRAIN_PCT = 100;
 const DEFAULT_VIGNETTE_PCT = 0;
 
 let originalImageData = null; // 작업 해상도의 원본 픽셀 데이터
+let cachedPhotoStats = null; // 현재 업로드된 사진의 analyzePhoto() 결과 (같은 사진이면 재계산 안 함)
 let currentFilter = DEFAULT_FILTER;
 let currentIntensity = 100;
 let currentGrainPct = DEFAULT_GRAIN_PCT;
@@ -104,6 +106,7 @@ function setupCanvases(img) {
 
   ctxBefore.drawImage(img, 0, 0, width, height);
   originalImageData = ctxBefore.getImageData(0, 0, width, height);
+  cachedPhotoStats = analyzePhoto(originalImageData); // 새 사진의 통계는 업로드 시 한 번만 계산해서 캐싱
 
   dropzone.classList.add("hidden");
   editor.classList.remove("hidden");
@@ -153,6 +156,34 @@ vignetteSlider.addEventListener("input", () => {
   currentVignettePct = Number(vignetteSlider.value);
   vignetteValue.textContent = currentVignettePct + "%";
   scheduleRender();
+});
+
+// ---------- 자동 추천 (사진 분석 기반) ----------
+
+autoRecommendBtn.addEventListener("click", () => {
+  if (!cachedPhotoStats) return; // 사진이 아직 로드되지 않은 상태
+
+  const rec = recommendSettings(cachedPhotoStats, currentFilter);
+
+  currentIntensity = rec.intensity;
+  currentGrainPct = rec.grainPct;
+  currentVignettePct = rec.vignettePct;
+
+  intensitySlider.value = String(currentIntensity);
+  intensityValue.textContent = currentIntensity + "%";
+  grainSlider.value = String(currentGrainPct);
+  grainValue.textContent = currentGrainPct + "%";
+  vignetteSlider.value = String(currentVignettePct);
+  vignetteValue.textContent = currentVignettePct + "%";
+
+  // 추천값이 세부 조정 슬라이더에도 반영됐다는 걸 바로 보여주기 위해 패널을 펼친다
+  if (advancedPanel.classList.contains("hidden")) {
+    advancedPanel.classList.remove("hidden");
+    advancedToggle.classList.add("open");
+    advancedToggle.setAttribute("aria-expanded", "true");
+  }
+
+  render();
 });
 
 function scheduleRender() {
@@ -232,6 +263,7 @@ downloadBtn.addEventListener("click", () => {
 
 resetBtn.addEventListener("click", () => {
   originalImageData = null;
+  cachedPhotoStats = null;
   fileInput.value = "";
   editor.classList.add("hidden");
   dropzone.classList.remove("hidden");

@@ -51,6 +51,11 @@
           </button>
         </div>
 
+        <div class="auto-recommend-row">
+          <button type="button" id="autoRecommendBtn" class="secondary-btn auto-recommend-btn">자동 추천</button>
+          <span class="auto-recommend-hint">사진 분석 기반 추천값</span>
+        </div>
+
         <div class="intensity-row">
           <label for="intensitySlider">강도</label>
           <input type="range" id="intensitySlider" min="0" max="100" value="100" />
@@ -64,7 +69,7 @@
           <div id="advancedPanel" class="advanced-panel hidden">
             <div class="intensity-row">
               <label for="grainSlider">그레인</label>
-              <input type="range" id="grainSlider" min="0" max="100" value="100" />
+              <input type="range" id="grainSlider" min="0" max="150" value="100" />
               <span id="grainValue">100%</span>
             </div>
             <div class="intensity-row">

@@ -26,7 +26,7 @@ FILTERS = {
         "exposure_lift": 22,
         "rolloff_threshold": 175,
         "rolloff_ratio": 2.6,
-        "grain_amount": 7,
+        "grain_amount": 9,
         "grain_scale": 1,
     },
     "kodak-gold200": {
@@ -36,7 +36,7 @@ FILTERS = {
         "exposure_lift": 0,
         "rolloff_threshold": 200,
         "rolloff_ratio": 1.3,
-        "grain_amount": 11,
+        "grain_amount": 14,
         "grain_scale": 1.8,
     },
     "fuji-superia400": {
@@ -46,10 +46,24 @@ FILTERS = {
         "exposure_lift": 0,
         "rolloff_threshold": 210,
         "rolloff_ratio": 1.15,
-        "grain_amount": 6,
+        "grain_amount": 8,
         "grain_scale": 1,
     },
 }
+
+# 밝은 영역(하이라이트)에서 그레인이 완전히 죽지 않도록 두는 최소 가중치.
+# filters.js의 HIGHLIGHT_GRAIN_FLOOR와 동일한 값이어야 한다.
+HIGHLIGHT_GRAIN_FLOOR = 0.22
+
+
+def grain_weight(orig_lum):
+    """filters.js의 grainWeight()와 동일한 공식.
+    어두운 영역은 기존처럼 완전히 죽을 수 있게 두고(암부 노이즈 방지),
+    밝은 영역은 HIGHLIGHT_GRAIN_FLOOR 이하로는 떨어지지 않게 한다."""
+    t = (orig_lum - 127.5) / 127.5
+    dark = np.clip(1 - t ** 2, 0, None)
+    bright = np.clip(1 - (t ** 2) * (1 - HIGHLIGHT_GRAIN_FLOOR), HIGHLIGHT_GRAIN_FLOOR, None)
+    return np.where(t <= 0, dark, bright)
 
 
 def generate_grain(w, h, amount, scale, seed=None):
@@ -109,7 +123,7 @@ def apply_filter(img_array, params, intensity_pct=100, seed=None):
     h, w = orig.shape[:2]
     noise = generate_grain(w, h, params["grain_amount"], params["grain_scale"], seed=seed)
     orig_lum = 0.299 * orig[..., 0] + 0.587 * orig[..., 1] + 0.114 * orig[..., 2]
-    weight = np.clip(1 - ((orig_lum - 127.5) / 127.5) ** 2, 0, 1)
+    weight = grain_weight(orig_lum)
     noise = noise * weight
     r += noise
     g += noise
