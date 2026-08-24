@@ -162,8 +162,11 @@ main {
 }
 
 .filter-select {
+  /* 필터 6종을 2행 3열 그리드로 배치한다. minmax(0, 1fr)로 각 칸의 최소 너비를
+     0으로 잡아야 버튼 안의 긴 필터명 텍스트가 그리드 트랙을 밀어내면서
+     화면 폭을 넘기지 않는다(특히 좁은 모바일 화면에서 가로 스크롤 발생 방지). */
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -171,7 +174,8 @@ main {
   background: #1c1c1f;
   border: 1.5px solid #2c2c2f;
   border-radius: 10px;
-  padding: 10px 8px;
+  padding: 10px 6px;
+  min-width: 0;
   color: #f2f2f0;
   cursor: pointer;
   display: flex;
@@ -180,6 +184,20 @@ main {
   gap: 4px;
   text-align: center;
   transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.filter-btn .filter-name,
+.filter-btn .filter-desc {
+  width: 100%;
+  overflow-wrap: break-word;
+}
+
+/* 아주 좁은 화면(작은 모바일)에서는 3열이면 버튼 하나당 폭이 너무 좁아져
+   텍스트가 심하게 찌그러지므로 2열 x 3행으로 전환한다. */
+@media (max-width: 380px) {
+  .filter-select {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .filter-btn:hover {

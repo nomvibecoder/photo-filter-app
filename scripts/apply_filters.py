@@ -2,8 +2,8 @@
 """
 apply_filters.py
 
-filters.js에 정의된 3종 필름 필터(스튜디오 플래시 / 코닥 골드200 / 후지 수페리아400)를
-동일한 파라미터·공식으로 재구현한 검증용 스크립트.
+filters.js에 정의된 6종 필름 필터(스튜디오 플래시 / 코닥 골드200 / 후지 수페리아400 /
+코닥 포트라400 / 후지 C200 / 흑백 클래식)를 동일한 파라미터·공식으로 재구현한 검증용 스크립트.
 
 Node.js가 없는 환경이라 브라우저 없이도 결과를 눈으로 확인할 수 있도록
 Pillow + numpy로 동일한 로직을 벡터 연산으로 구현했다.
@@ -48,6 +48,36 @@ FILTERS = {
         "rolloff_ratio": 1.15,
         "grain_amount": 8,
         "grain_scale": 1,
+    },
+    "kodak-portra400": {
+        "wb": (8, 3, -6),
+        "saturation": 0.85,
+        "contrast": 0.95,
+        "exposure_lift": 0,
+        "rolloff_threshold": 205,
+        "rolloff_ratio": 1.6,
+        "grain_amount": 6,
+        "grain_scale": 1,
+    },
+    "fuji-c200": {
+        "wb": (-6, 2, 8),
+        "saturation": 0.88,
+        "contrast": 0.92,
+        "exposure_lift": 0,
+        "rolloff_threshold": 195,
+        "rolloff_ratio": 1.4,
+        "grain_amount": 10,
+        "grain_scale": 1.4,
+    },
+    "bw-classic": {
+        "wb": (0, 0, 0),
+        "saturation": 0,
+        "contrast": 1.15,
+        "exposure_lift": 0,
+        "rolloff_threshold": 190,
+        "rolloff_ratio": 1.5,
+        "grain_amount": 16,
+        "grain_scale": 1.3,
     },
 }
 

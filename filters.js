@@ -1,10 +1,14 @@
 /**
  * filters.js
- * 필름/레트로 감성 필터 3종의 색보정 + 그레인 로직.
+ * 필름/레트로 감성 필터 6종의 색보정 + 그레인 로직.
  * Canvas 2D ImageData를 직접 다뤄서 픽셀 단위로 처리한다.
  * (Node/Python 검증 스크립트에서도 동일한 파라미터/공식을 그대로 옮겨 사용한다.)
+ *
+ * toneDirection: "warm" | "cool" | "neutral"
+ *   recommendSettings()가 사진 원본의 색편향(colorBias)과 이 필터의 톤 방향을 비교해서
+ *   반대 방향이면 강도를 낮추는 데 쓴다. "neutral"(흑백 등 색상 자체가 없는 필터)이면
+ *   이 판단 자체를 건너뛴다. 필터명을 하드코딩해 분기하지 않고 이 필드 하나로 판단한다.
  */
-
 const FILTERS = {
   "studio-flash": {
     label: "스튜디오 플래시",
@@ -15,6 +19,7 @@ const FILTERS = {
     exposureLift: 22,                 // 하이라이트 위주로 노출 살짝 올림 (하이키)
     rolloff: { threshold: 175, ratio: 2.6 }, // 하이라이트 부드러운 롤오프 (클리핑 방지)
     grain: { amount: 9, scale: 1 },   // 미세 그레인 (밝은 배경 위주 사진에서도 체감되도록 상향)
+    toneDirection: "cool",
   },
   "kodak-gold200": {
     label: "코닥 골드200",
@@ -25,6 +30,7 @@ const FILTERS = {
     exposureLift: 0,
     rolloff: { threshold: 200, ratio: 1.3 },
     grain: { amount: 14, scale: 1.8 }, // 중간 굵기 그레인 (상향)
+    toneDirection: "warm",
   },
   "fuji-superia400": {
     label: "후지 수페리아400",
@@ -35,6 +41,40 @@ const FILTERS = {
     exposureLift: 0,
     rolloff: { threshold: 210, ratio: 1.15 },
     grain: { amount: 8, scale: 1 },   // 미세 그레인 (상향)
+    toneDirection: "cool",
+  },
+  "kodak-portra400": {
+    label: "코닥 포트라400",
+    description: "미세 입자, 정확한 피부톤, 부드러운 웜톤 (인물 사진용)",
+    wb: { r: 8, g: 3, b: -6 },        // 골드200 대비 절반 정도로 절제된 웜톤
+    saturation: 0.85,                 // 차분하고 자연스러운 채도
+    contrast: 0.95,                   // 소프트한 대비
+    exposureLift: 0,
+    rolloff: { threshold: 205, ratio: 1.6 }, // 하이라이트 계조 보존 (포트라의 특장점)
+    grain: { amount: 6, scale: 1 },   // 6종 중 가장 미세한 그레인
+    toneDirection: "warm",
+  },
+  "fuji-c200": {
+    label: "후지 C200",
+    description: "저채도 데일리 톤, 쿨~그린 틴트, 가벼운 일상 사진용",
+    wb: { r: -6, g: 2, b: 8 },        // 수페리아400보다 약한 쿨톤
+    saturation: 0.88,                 // 수페리아400과 반대로 채도를 낮춤
+    contrast: 0.92,                   // 저콘트라스트 데일리 느낌
+    exposureLift: 0,
+    rolloff: { threshold: 195, ratio: 1.4 },
+    grain: { amount: 10, scale: 1.4 }, // 예산형 필름다운 다소 뚜렷한 그레인
+    toneDirection: "cool",
+  },
+  "bw-classic": {
+    label: "흑백 클래식",
+    description: "완전 흑백, 뚜렷한 대비, 클래식 필름 그레인",
+    wb: { r: 0, g: 0, b: 0 },
+    saturation: 0,                    // 휘도 기준 보간 공식이라 0을 주면 완전 흑백이 됨
+    contrast: 1.15,                   // 클래식 흑백 필름 특유의 펀치感
+    exposureLift: 0,
+    rolloff: { threshold: 190, ratio: 1.5 },
+    grain: { amount: 16, scale: 1.3 }, // 6종 중 가장 눈에 띄는 그레인
+    toneDirection: "neutral",         // 색상 자체가 없으므로 색편향 로직 대상에서 제외
   },
 };
 
@@ -350,9 +390,11 @@ function recommendSettings(stats, filterKey) {
 
   // 4) 원본 색 편향이 필터가 의도한 방향과 반대면(예: 이미 아주 웜톤인 사진에
   //    쿨톤 필터를 강하게 걸면 색이 탁해질 수 있음) 강도를 살짝 낮춰 안전하게 잡는다.
-  const filterBias = params.wb.r - params.wb.b; // 양수: 필터가 웜톤 방향 / 음수: 쿨톤 방향
-  if (filterBias !== 0 && Math.abs(stats.colorBias) >= 12) {
-    const sameDirection = Math.sign(filterBias) === Math.sign(stats.colorBias);
+  //    필터명을 하드코딩해서 분기하지 않고 FILTERS[filterKey].toneDirection 필드로 판단한다.
+  //    toneDirection이 "neutral"인 필터(흑백 등 색상 자체가 없는 필터)는 이 로직 전체를 건너뛴다.
+  const toneSign = params.toneDirection === "warm" ? 1 : params.toneDirection === "cool" ? -1 : 0;
+  if (toneSign !== 0 && Math.abs(stats.colorBias) >= 12) {
+    const sameDirection = toneSign === Math.sign(stats.colorBias);
     if (!sameDirection) {
       intensity = Math.max(60, intensity - 15);
     }
