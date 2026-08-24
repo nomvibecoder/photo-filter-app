@@ -351,6 +351,62 @@ main {
   min-height: 16px;
   margin: 0;
 }
+
+.save-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 10, 11, 0.88);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 24px;
+}
+
+.save-modal-overlay.hidden {
+  display: none;
+}
+
+.save-modal {
+  background: #1a1b1e;
+  border: 1px solid #3a3a3d;
+  border-radius: 14px;
+  padding: 20px;
+  max-width: 480px;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.save-modal img {
+  max-width: 100%;
+  max-height: 60vh;
+  border-radius: 8px;
+  display: block;
+}
+
+.save-modal-hint {
+  color: #f2f2f0;
+  font-size: 14px;
+  text-align: center;
+  margin: 0;
+}
+
+.save-modal-close {
+  background: transparent;
+  color: #cfcfca;
+  border: 1.5px solid #3a3a3d;
+  border-radius: 8px;
+  padding: 8px 20px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.save-modal-close:hover {
+  border-color: #6a6a66;
+}
 </style>
 
 <header class="app-header">
@@ -440,12 +496,20 @@ main {
 
       <div class="action-row">
         <button id="resetBtn" class="secondary-btn">다른 사진 선택</button>
-        <button id="downloadBtn" class="primary-btn">결과 다운로드</button>
+        <button id="downloadBtn" class="primary-btn">결과 공유/저장</button>
       </div>
       <p id="statusText" class="status-text"></p>
     </div>
   </section>
 </main>
+
+<div id="saveModalOverlay" class="save-modal-overlay hidden">
+  <div class="save-modal">
+    <img id="saveModalImg" src="" alt="필터 적용 결과 이미지" />
+    <p class="save-modal-hint">이미지를 길게 눌러서 저장하세요</p>
+    <button id="saveModalCloseBtn" class="save-modal-close" type="button">닫기</button>
+  </div>
+</div>
 
 <script>
 /**
@@ -905,6 +969,9 @@ const autoRecommendBtn = document.getElementById("autoRecommendBtn");
 const downloadBtn = document.getElementById("downloadBtn");
 const resetBtn = document.getElementById("resetBtn");
 const statusText = document.getElementById("statusText");
+const saveModalOverlay = document.getElementById("saveModalOverlay");
+const saveModalImg = document.getElementById("saveModalImg");
+const saveModalCloseBtn = document.getElementById("saveModalCloseBtn");
 
 const ctxBefore = canvasBefore.getContext("2d");
 const ctxAfter = canvasAfter.getContext("2d");
@@ -1186,37 +1253,55 @@ window.addEventListener("touchend", endDrag);
 
 // ---------- 다운로드 / 초기화 ----------
 
+let saveModalObjectUrl = null;
+
+function openSaveModal(blob) {
+  closeSaveModal(); // 이전에 열려 있던 URL 정리
+  saveModalObjectUrl = URL.createObjectURL(blob);
+  saveModalImg.src = saveModalObjectUrl;
+  saveModalOverlay.classList.remove("hidden");
+}
+
+function closeSaveModal() {
+  saveModalOverlay.classList.add("hidden");
+  saveModalImg.src = "";
+  if (saveModalObjectUrl) {
+    URL.revokeObjectURL(saveModalObjectUrl);
+    saveModalObjectUrl = null;
+  }
+}
+
+saveModalCloseBtn.addEventListener("click", closeSaveModal);
+saveModalOverlay.addEventListener("click", (e) => {
+  if (e.target === saveModalOverlay) closeSaveModal();
+});
+
 /**
- * 결과 이미지를 파일로 저장한다.
- * Claude Artifact 뷰어 안에서는 <a download> 방식이 보안상 막혀있어서
- * window.claude.use("downloads") 전용 API를 우선 사용하고, 그 API가 없는
- * 일반 브라우저(로컬 테스트 등) 환경에서는 기존 <a download> 방식으로 폴백한다.
+ * 결과 이미지를 저장/공유한다.
+ * 1순위: Web Share API로 OS 공유시트를 띄운다(모바일에서 버튼 클릭에 가장 가까운 경험).
+ * 2순위(Web Share 미지원 브라우저): 이미지를 화면에 크게 띄우고 길게 눌러 저장하도록 안내한다.
+ * ("<a download>" 자동 클릭 방식은 Artifact 샌드박스 안에서 동작하지 않아 사용하지 않는다.)
  */
 async function saveResultImage(blob, filename) {
-  if (window.claude && typeof window.claude.use === "function") {
-    try {
-      const downloads = await window.claude.use("downloads");
-      if (downloads) {
-        await downloads.save({ filename, data: blob });
-        return true; // 성공 (뷰어가 승인 다이얼로그를 보여주고 저장함)
+  if (navigator.share && navigator.canShare) {
+    const file = new File([blob], filename, { type: "image/jpeg" });
+    if (navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: "필터 실험실 결과",
+          text: "필터를 적용한 사진이에요.",
+        });
+        return;
+      } catch (err) {
+        // 사용자가 공유시트를 취소한 경우(AbortError 등)는 정상 흐름이므로 조용히 무시
+        if (err && err.name === "AbortError") return;
+        console.warn("navigator.share 실패:", err && err.name, err && err.message);
+        // 그 외 에러는 아래 폴백(모달)으로 이어짐
       }
-    } catch (err) {
-      // err.code가 "declined"면 사용자가 저장을 취소한 것 — 별도 에러 처리 불필요, 조용히 종료
-      // err.code가 "rejected_extension"/"too_large"/"bad_request" 등이면 진짜 에러
-      console.warn("downloads.save 실패:", err && err.code, err && err.message);
-      return false;
     }
   }
-  // window.claude가 없는 환경(로컬 테스트 등)에서는 기존 방식(<a download>)으로 폴백
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-  return true;
+  openSaveModal(blob);
 }
 
 downloadBtn.addEventListener("click", () => {

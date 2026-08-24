@@ -313,14 +313,41 @@ window.addEventListener("touchend", endDrag);
 
 // ---------- 다운로드 / 초기화 ----------
 
+/**
+ * 결과 이미지를 저장한다.
+ * 1순위: Web Share API로 OS 공유시트를 띄운다. 모바일(iOS/Android)에서
+ * 공유시트의 "이미지 저장"을 선택하면 파일함이 아닌 사진첩(갤러리)에 바로 저장된다.
+ * 2순위(Web Share 미지원 브라우저, 주로 데스크톱): 기존 <a download> 방식으로 저장한다.
+ */
+async function saveResultImage(blob, filename) {
+  if (navigator.share && navigator.canShare) {
+    const file = new File([blob], filename, { type: "image/jpeg" });
+    if (navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: "필터 실험실 결과",
+          text: "필터를 적용한 사진이에요.",
+        });
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+        console.warn("navigator.share 실패:", err && err.name, err && err.message);
+      }
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 downloadBtn.addEventListener("click", () => {
   canvasAfter.toBlob((blob) => {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `filtered_${currentFilter}.jpg`;
-    a.click();
-    URL.revokeObjectURL(url);
+    if (!blob) return;
+    saveResultImage(blob, `filtered_${currentFilter}.jpg`);
   }, "image/jpeg", 0.95);
 });
 
