@@ -84,6 +84,14 @@ function clamp255(v) {
   return v < 0 ? 0 : v > 255 ? 255 : v;
 }
 
+function clampRange(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function clamp01(v) {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
 /**
  * 원본 픽셀의 휘도(origLum, 0~255)에 따라 그레인을 얼마나 반영할지 가중치(0~1)를 계산한다.
  *
@@ -209,6 +217,20 @@ function getCachedVignetteFalloffMap(width, height, cx, cy, maxDist) {
  *   100이면 프리셋 원래 그레인과 동일, 0이면 그레인 없음. 100을 넘기면 프리셋 기본보다
  *   더 강한 그레인을 줄 수 있다(자동 추천이 밝은 사진에 대해 이 범위를 사용한다).
  * options.vignettePct (0~100, 기본 0): 모서리 비네팅 강도. 0이면 비네팅 없음(기존 결과와 동일).
+ *
+ * 아래 5개는 "세부 조정" 슬라이더용 추가 옵션이다. 전부 필터 프리셋의 절대값을 그대로
+ * 받는 게 아니라, 프리셋 기본값 대비 오프셋(더하기/빼기) 또는 배율(%)로 받는다. 필터마다
+ * 프리셋 기본값 자체가 다르므로(예: exposureLift는 대부분 0), 이렇게 상대값으로 받아야
+ * 필터를 바꿔도 슬라이더가 항상 "프리셋 기준 중앙"에서 시작하고 그 필터 고유의 톤은 유지된다.
+ * 값을 안 주면(null/undefined) 전부 프리셋 그대로 동작해서 기존 결과와 100% 동일하다.
+ *
+ * options.exposureOffset (-25~25, 기본 0): 필터의 exposureLift에 더해지는 오프셋.
+ * options.saturationPct (60~140, 기본 100): 필터의 saturation에 곱해지는 비율(%).
+ * options.contrastPct (60~140, 기본 100): 필터의 contrast에 곱해지는 비율(%).
+ * options.wbShift (-20~20, 기본 0): 색온도(웜↔쿨) 이동량. 양수면 웜톤 방향으로 R을 올리고
+ *   B를 내리며, 음수면 반대(쿨톤 방향)로 움직인다. G는 건드리지 않는다.
+ * options.highlightPct (60~140, 기본 100): 하이라이트 롤오프 강도(%). 값이 클수록 rolloff.ratio가
+ *   작아져서 하이라이트를 더 부드럽게(덜 날아가게) 눌러주고, 값이 작을수록 덜 눌러서 더 선명/클리핑에 가깝다.
  */
 function applyFilter(srcImageData, filterKey, intensityPct, options) {
   const params = FILTERS[filterKey];
@@ -217,6 +239,23 @@ function applyFilter(srcImageData, filterKey, intensityPct, options) {
   const intensity = clamp255(intensityPct) / 100; // 0~1 (0~100 범위 재사용해 clamp)
   const grainPct = opts.grainPct == null ? 100 : Math.min(150, Math.max(0, opts.grainPct));
   const vignettePct = opts.vignettePct == null ? 0 : Math.min(100, Math.max(0, opts.vignettePct));
+
+  const exposureOffset = opts.exposureOffset == null ? 0 : clampRange(opts.exposureOffset, -25, 25);
+  const saturationPct = opts.saturationPct == null ? 100 : clampRange(opts.saturationPct, 60, 140);
+  const contrastPct = opts.contrastPct == null ? 100 : clampRange(opts.contrastPct, 60, 140);
+  const wbShift = opts.wbShift == null ? 0 : clampRange(opts.wbShift, -20, 20);
+  const highlightPct = opts.highlightPct == null ? 100 : clampRange(opts.highlightPct, 60, 140);
+
+  // 픽셀 루프 밖에서 한 번만 계산해두는 "유효(effective)" 파라미터들.
+  const effWbR = params.wb.r + wbShift;
+  const effWbG = params.wb.g;
+  const effWbB = params.wb.b - wbShift;
+  const effSaturation = params.saturation * (saturationPct / 100);
+  const effContrast = params.contrast * (contrastPct / 100);
+  const effExposureLift = params.exposureLift + exposureOffset;
+  const effRolloffThreshold = params.rolloff.threshold;
+  const effRolloffRatio = clampRange(params.rolloff.ratio * (100 / highlightPct), 1.05, 8);
+
   const { width, height, data } = srcImageData;
   const out = new Uint8ClampedArray(data.length);
 
@@ -235,32 +274,32 @@ function applyFilter(srcImageData, filterKey, intensityPct, options) {
   for (let p = 0, i = 0; i < data.length; i += 4, p++) {
     const or_ = data[i], og = data[i + 1], ob = data[i + 2], oa = data[i + 3];
 
-    let r = or_ + params.wb.r;
-    let g = og + params.wb.g;
-    let b = ob + params.wb.b;
+    let r = or_ + effWbR;
+    let g = og + effWbG;
+    let b = ob + effWbB;
 
     // 채도 조정 (휘도 기준 보간)
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    r = lum + (r - lum) * params.saturation;
-    g = lum + (g - lum) * params.saturation;
-    b = lum + (b - lum) * params.saturation;
+    r = lum + (r - lum) * effSaturation;
+    g = lum + (g - lum) * effSaturation;
+    b = lum + (b - lum) * effSaturation;
 
     // 콘트라스트 (128 중심 선형 스케일)
-    r = (r - 128) * params.contrast + 128;
-    g = (g - 128) * params.contrast + 128;
-    b = (b - 128) * params.contrast + 128;
+    r = (r - 128) * effContrast + 128;
+    g = (g - 128) * effContrast + 128;
+    b = (b - 128) * effContrast + 128;
 
-    // 노출 리프트 (하이라이트일수록 더 크게 - 스튜디오 플래시 전용)
-    if (params.exposureLift) {
-      r += params.exposureLift * (r / 255);
-      g += params.exposureLift * (g / 255);
-      b += params.exposureLift * (b / 255);
+    // 노출 리프트 (하이라이트일수록 더 크게 - 스튜디오 플래시 전용, 세부 조정의 "노출" 슬라이더로 오프셋 가능)
+    if (effExposureLift) {
+      r += effExposureLift * (r / 255);
+      g += effExposureLift * (g / 255);
+      b += effExposureLift * (b / 255);
     }
 
     // 하이라이트 롤오프
-    r = rolloff(r, params.rolloff.threshold, params.rolloff.ratio);
-    g = rolloff(g, params.rolloff.threshold, params.rolloff.ratio);
-    b = rolloff(b, params.rolloff.threshold, params.rolloff.ratio);
+    r = rolloff(r, effRolloffThreshold, effRolloffRatio);
+    g = rolloff(g, effRolloffThreshold, effRolloffRatio);
+    b = rolloff(b, effRolloffThreshold, effRolloffRatio);
 
     // 필름 그레인 (미드톤~하이라이트에서 잘 보이고, 암부에서는 노이즈 방지를 위해 약해지도록 가중치)
     const origLum = 0.299 * or_ + 0.587 * og + 0.114 * ob;
@@ -351,28 +390,40 @@ function analyzePhoto(imageData) {
   };
 }
 
+// grainPct 계산의 기준이 되는 "절대 그레인 세기" 범위. 6종 프리셋의 grain.amount가
+// 6(포트라400, 가장 미세) ~ 16(흑백 클래식, 가장 굵음) 사이에 분포하는 것과 같은 스케일이다.
+// 사진이 어두우면 GRAIN_ABS_MIN(포트라400 프리셋 수준의 미세함)을, 사진이 밝으면
+// GRAIN_ABS_MAX(흑백 클래식보다 살짝 더 굵은 수준)을 "목표 절대 그레인 세기"로 잡는다.
+const GRAIN_ABS_MIN = 6;
+const GRAIN_ABS_MAX = 17;
+
 /**
  * analyzePhoto()가 계산한 통계와 선택된 필터를 바탕으로
- * 강도/그레인/비네팅 슬라이더의 추천 시작값을 계산한다.
- * 규칙은 전부 이 사진 자체의 픽셀 통계에서만 유도되며 외부 기준값은 쓰지 않는다.
+ * 강도/그레인/비네팅/세부조정 슬라이더의 추천 시작값을 계산한다.
+ * 규칙은 전부 이 사진 자체의 픽셀 통계 + 선택된 필터의 프리셋 값에서만 유도되며
+ * 외부 기준값은 쓰지 않는다.
  */
 function recommendSettings(stats, filterKey) {
   const params = FILTERS[filterKey] || FILTERS[DEFAULT_FILTER];
 
   let intensity = 100;
-  let grainPct = 100;
-  let vignettePct = 0;
 
-  // 1) 밝은 영역이 많은 사진일수록 그레인을 더 준다.
-  //    (작업1 튜닝 이후에도 밝은 영역은 그레인이 상대적으로 약하게 나오므로 보정)
-  //    brightRatio(휘도 235 이상)는 완전히 흰 배경일 때만 잡히므로, 밝은 회색 스튜디오
-  //    배경(예: 휘도 180~230대)처럼 화면 전체가 밝은 사진도 놓치지 않도록
-  //    meanLuminance 조건을 함께 본다.
-  if (stats.brightRatio >= 0.45 || stats.meanLuminance >= 195) {
-    grainPct = 140;
-  } else if (stats.brightRatio >= 0.25 || stats.meanLuminance >= 170) {
-    grainPct = 120;
-  }
+  // 0) 사진이 얼마나 "밝고 화사한지"를 0~1 연속값(brightness)으로 계산한다.
+  //    기존에는 이 판단이 100/120/140, 0/25/38 같은 3단계 계단식이라 사진마다도,
+  //    필터마다도 차이가 잘 안 느껴졌다. brightRatio(휘도 235 이상 비율)는 순백 배경일 때만
+  //    반응하므로, 화면 전체가 밝은 회색 톤인 사진(예: 밝은 스튜디오 배경)도 놓치지 않도록
+  //    meanLuminance 기준 점수와 둘 중 더 큰 값을 쓴다(기존 "OR" 조건의 취지를 그대로 유지).
+  const lumScore = clamp01((stats.meanLuminance - 130) / 110); // 130 -> 0, 240 -> 1
+  const brightRatioScore = clamp01(stats.brightRatio / 0.55); // 0 -> 0, 0.55 -> 1
+  const brightness = Math.max(lumScore, brightRatioScore);
+
+  // 1) 그레인: "목표 절대 그레인 세기"를 사진 밝기로 먼저 정하고(GRAIN_ABS_MIN~MAX),
+  //    그 값을 "이 필터의 프리셋 그레인 대비 몇 %인지"로 환산한다. 같은 사진이어도
+  //    프리셋 grain.amount가 작은 필터(예: 포트라400=6)는 %가 크게 나오고, 이미 그레인이
+  //    굵은 필터(예: 흑백 클래식=16)는 %가 작게 나와서 필터를 바꿀 때마다 값이 실제로 달라진다.
+  const targetGrainAbs = GRAIN_ABS_MIN + brightness * (GRAIN_ABS_MAX - GRAIN_ABS_MIN);
+  let grainPct = (targetGrainAbs / params.grain.amount) * 100;
+  grainPct = clampRange(grainPct, 40, 150);
 
   // 2) 이미 명암 대비가 강한 사진은 강도를 낮춰서 대비가 과하게 겹치지 않게 한다.
   if (stats.contrastStdDev >= 70) {
@@ -381,12 +432,14 @@ function recommendSettings(stats, filterKey) {
     intensity = 88;
   }
 
-  // 3) 전체적으로 밝고 화사한 사진은 비네팅을 중간 정도 줘서 입체감을 보탠다.
-  if (stats.meanLuminance >= 190 && stats.brightRatio >= 0.3) {
-    vignettePct = 38;
-  } else if (stats.meanLuminance >= 165) {
-    vignettePct = 25;
-  }
+  // 3) 비네팅: brightness가 클수록(=밝고 화사한 사진일수록) 비네팅을 더 준다.
+  //    필터별 프리셋에 비네팅 전용 파라미터는 없으므로, 대신 프리셋의 contrast를
+  //    필터별 보정 계수로 쓴다 — 대비가 강한 필터(예: 수페리아400=1.2)일수록 비네팅과
+  //    함께 썼을 때 입체감이 잘 살고, 대비가 낮은 필터(예: 후지C200=0.92)는 비네팅을
+  //    약하게 주는 편이 톤과 어울리기 때문이다. 1.05는 6종 contrast의 평균 근사값.
+  const contrastFactor = params.contrast / 1.05;
+  let vignettePct = brightness * 42 * contrastFactor;
+  vignettePct = clampRange(vignettePct, 0, 48);
 
   // 4) 원본 색 편향이 필터가 의도한 방향과 반대면(예: 이미 아주 웜톤인 사진에
   //    쿨톤 필터를 강하게 걸면 색이 탁해질 수 있음) 강도를 살짝 낮춰 안전하게 잡는다.
@@ -404,6 +457,13 @@ function recommendSettings(stats, filterKey) {
     intensity: Math.round(intensity),
     grainPct: Math.round(grainPct),
     vignettePct: Math.round(vignettePct),
+    // 아래 5개(세부 조정 추가 슬라이더)는 현재는 필터 프리셋 기본값(=오프셋 0 / 배율 100%)을
+    // 그대로 추천한다. "자동 추천"을 누르면 최소한 이 슬라이더들이 확실히 리셋되는 것을 보장한다.
+    exposureOffset: 0,
+    saturationPct: 100,
+    contrastPct: 100,
+    wbShift: 0,
+    highlightPct: 100,
   };
 }
 

@@ -73,6 +73,15 @@ main {
   display: flex;
   justify-content: center;
   margin-bottom: 20px;
+  /* 세부 조정 슬라이더를 만지려고 아래로 스크롤해도 비교 사진이 화면 밖으로 밀려나가지
+     않도록 화면 상단에 고정한다. 헤더(.app-header)는 sticky/fixed가 아니라 스크롤하면
+     같이 밀려 올라가므로, top 값은 헤더를 피하기 위한 오프셋이 아니라 화면 맨 위에
+     완전히 붙지 않게 하는 여백 용도다. z-index로 아래 컨트롤(슬라이더 등)보다 위에 뜨게 한다. */
+  position: sticky;
+  top: 10px;
+  z-index: 10;
+  background: #111214; /* body와 동일한 배경색 — 고정된 상태에서 뒤 콘텐츠가 비치지 않게 */
+  padding-top: 4px;
 }
 
 .compare-container {
@@ -92,6 +101,15 @@ main {
   max-height: 70vh;
   width: auto;
   height: auto;
+}
+
+/* 모바일 화면(예: 390px 폭)에서는 미리보기를 sticky로 고정해도 세부 조정 슬라이더를
+   조작할 공간이 남도록 미리보기 높이를 데스크톱(70vh)보다 낮춘다. */
+@media (max-width: 480px) {
+  .compare-container,
+  .compare-container canvas {
+    max-height: 42vh;
+  }
 }
 
 #canvasBefore {
@@ -246,6 +264,13 @@ main {
 .intensity-row label {
   color: #b0b0ac;
   min-width: 32px;
+  flex: 0 0 auto;
+}
+
+/* 세부 조정 패널에 라벨이 긴 슬라이더("색온도", "하이라이트" 등)가 추가되면서
+   라벨 폭이 슬라이더마다 들쭉날쭉해 보이지 않도록 공통 폭을 넉넉히 맞춘다. */
+.advanced-panel .intensity-row label {
+  min-width: 46px;
 }
 
 .intensity-row input[type="range"] {

@@ -28,6 +28,16 @@ const grainSlider = document.getElementById("grainSlider");
 const grainValue = document.getElementById("grainValue");
 const vignetteSlider = document.getElementById("vignetteSlider");
 const vignetteValue = document.getElementById("vignetteValue");
+const exposureSlider = document.getElementById("exposureSlider");
+const exposureValue = document.getElementById("exposureValue");
+const saturationSlider = document.getElementById("saturationSlider");
+const saturationValue = document.getElementById("saturationValue");
+const contrastSlider = document.getElementById("contrastSlider");
+const contrastValue = document.getElementById("contrastValue");
+const colorTempSlider = document.getElementById("colorTempSlider");
+const colorTempValue = document.getElementById("colorTempValue");
+const highlightSlider = document.getElementById("highlightSlider");
+const highlightValue = document.getElementById("highlightValue");
 const autoRecommendBtn = document.getElementById("autoRecommendBtn");
 const downloadBtn = document.getElementById("downloadBtn");
 const resetBtn = document.getElementById("resetBtn");
@@ -36,10 +46,16 @@ const statusText = document.getElementById("statusText");
 const ctxBefore = canvasBefore.getContext("2d");
 const ctxAfter = canvasAfter.getContext("2d");
 
-// 세부 조정(그레인/비네팅) 기본값. 그레인 100%는 "필터 프리셋 원래 그레인 그대로"를 뜻하고,
-// 비네팅 0%는 "비네팅 없음(기존 결과와 동일)"을 뜻한다. 필터를 바꾸거나 새 사진을 올리면 이 값으로 리셋된다.
+// 세부 조정 기본값. 전부 "필터 프리셋 그대로"를 뜻하는 중립값이다:
+// 그레인 100%(프리셋 그대로) / 비네팅 0%(없음) / 노출 오프셋 0 / 채도·대비·하이라이트 100%(배율 1배) /
+// 색온도 시프트 0. 필터를 바꾸거나 새 사진을 올리면 이 값들로 전부 리셋된다.
 const DEFAULT_GRAIN_PCT = 100;
 const DEFAULT_VIGNETTE_PCT = 0;
+const DEFAULT_EXPOSURE_OFFSET = 0;
+const DEFAULT_SATURATION_PCT = 100;
+const DEFAULT_CONTRAST_PCT = 100;
+const DEFAULT_COLORTEMP_SHIFT = 0;
+const DEFAULT_HIGHLIGHT_PCT = 100;
 
 let originalImageData = null; // 작업 해상도(최대 2400px)의 원본 픽셀 데이터 — 최종/정확한 렌더링용
 let previewImageData = null; // 축소 해상도(최대 800px)의 원본 픽셀 데이터 — 드래그 중 빠른 렌더링용
@@ -48,6 +64,11 @@ let currentFilter = DEFAULT_FILTER;
 let currentIntensity = 100;
 let currentGrainPct = DEFAULT_GRAIN_PCT;
 let currentVignettePct = DEFAULT_VIGNETTE_PCT;
+let currentExposureOffset = DEFAULT_EXPOSURE_OFFSET;
+let currentSaturationPct = DEFAULT_SATURATION_PCT;
+let currentContrastPct = DEFAULT_CONTRAST_PCT;
+let currentColorTempShift = DEFAULT_COLORTEMP_SHIFT;
+let currentHighlightPct = DEFAULT_HIGHLIGHT_PCT;
 let renderTimer = null;
 let previewRafPending = false; // 프리뷰 렌더링용 rAF가 이미 예약돼 있으면 중복 예약하지 않기 위한 플래그
 
@@ -58,13 +79,34 @@ const previewSrcCtx = previewSrcCanvas.getContext("2d");
 const previewOutCanvas = document.createElement("canvas");
 const previewOutCtx = previewOutCanvas.getContext("2d");
 
+// 부호 있는 오프셋 값(노출/색온도)을 "+10" / "-5" / "0" 형태로 표시한다.
+function formatSigned(v) {
+  return v > 0 ? "+" + v : String(v);
+}
+
 function resetAdvancedSettings() {
   currentGrainPct = DEFAULT_GRAIN_PCT;
   currentVignettePct = DEFAULT_VIGNETTE_PCT;
+  currentExposureOffset = DEFAULT_EXPOSURE_OFFSET;
+  currentSaturationPct = DEFAULT_SATURATION_PCT;
+  currentContrastPct = DEFAULT_CONTRAST_PCT;
+  currentColorTempShift = DEFAULT_COLORTEMP_SHIFT;
+  currentHighlightPct = DEFAULT_HIGHLIGHT_PCT;
+
   grainSlider.value = String(DEFAULT_GRAIN_PCT);
   grainValue.textContent = DEFAULT_GRAIN_PCT + "%";
   vignetteSlider.value = String(DEFAULT_VIGNETTE_PCT);
   vignetteValue.textContent = DEFAULT_VIGNETTE_PCT + "%";
+  exposureSlider.value = String(DEFAULT_EXPOSURE_OFFSET);
+  exposureValue.textContent = formatSigned(DEFAULT_EXPOSURE_OFFSET);
+  saturationSlider.value = String(DEFAULT_SATURATION_PCT);
+  saturationValue.textContent = DEFAULT_SATURATION_PCT + "%";
+  contrastSlider.value = String(DEFAULT_CONTRAST_PCT);
+  contrastValue.textContent = DEFAULT_CONTRAST_PCT + "%";
+  colorTempSlider.value = String(DEFAULT_COLORTEMP_SHIFT);
+  colorTempValue.textContent = formatSigned(DEFAULT_COLORTEMP_SHIFT);
+  highlightSlider.value = String(DEFAULT_HIGHLIGHT_PCT);
+  highlightValue.textContent = DEFAULT_HIGHLIGHT_PCT + "%";
 }
 
 // ---------- 업로드 (드래그앤드롭 + 파일선택) ----------
@@ -189,6 +231,36 @@ vignetteSlider.addEventListener("input", () => {
   scheduleRender();
 });
 
+exposureSlider.addEventListener("input", () => {
+  currentExposureOffset = Number(exposureSlider.value);
+  exposureValue.textContent = formatSigned(currentExposureOffset);
+  scheduleRender();
+});
+
+saturationSlider.addEventListener("input", () => {
+  currentSaturationPct = Number(saturationSlider.value);
+  saturationValue.textContent = currentSaturationPct + "%";
+  scheduleRender();
+});
+
+contrastSlider.addEventListener("input", () => {
+  currentContrastPct = Number(contrastSlider.value);
+  contrastValue.textContent = currentContrastPct + "%";
+  scheduleRender();
+});
+
+colorTempSlider.addEventListener("input", () => {
+  currentColorTempShift = Number(colorTempSlider.value);
+  colorTempValue.textContent = formatSigned(currentColorTempShift);
+  scheduleRender();
+});
+
+highlightSlider.addEventListener("input", () => {
+  currentHighlightPct = Number(highlightSlider.value);
+  highlightValue.textContent = currentHighlightPct + "%";
+  scheduleRender();
+});
+
 // ---------- 자동 추천 (사진 분석 기반) ----------
 
 autoRecommendBtn.addEventListener("click", () => {
@@ -199,6 +271,13 @@ autoRecommendBtn.addEventListener("click", () => {
   currentIntensity = rec.intensity;
   currentGrainPct = rec.grainPct;
   currentVignettePct = rec.vignettePct;
+  // 세부 조정 5개(노출/채도/대비/색온도/하이라이트)는 recommendSettings()가 현재 프리셋
+  // 기본값(중립값)을 돌려주므로, 여기서도 그 값으로 확실히 리셋된다.
+  currentExposureOffset = rec.exposureOffset;
+  currentSaturationPct = rec.saturationPct;
+  currentContrastPct = rec.contrastPct;
+  currentColorTempShift = rec.wbShift;
+  currentHighlightPct = rec.highlightPct;
 
   intensitySlider.value = String(currentIntensity);
   intensityValue.textContent = currentIntensity + "%";
@@ -206,6 +285,16 @@ autoRecommendBtn.addEventListener("click", () => {
   grainValue.textContent = currentGrainPct + "%";
   vignetteSlider.value = String(currentVignettePct);
   vignetteValue.textContent = currentVignettePct + "%";
+  exposureSlider.value = String(currentExposureOffset);
+  exposureValue.textContent = formatSigned(currentExposureOffset);
+  saturationSlider.value = String(currentSaturationPct);
+  saturationValue.textContent = currentSaturationPct + "%";
+  contrastSlider.value = String(currentContrastPct);
+  contrastValue.textContent = currentContrastPct + "%";
+  colorTempSlider.value = String(currentColorTempShift);
+  colorTempValue.textContent = formatSigned(currentColorTempShift);
+  highlightSlider.value = String(currentHighlightPct);
+  highlightValue.textContent = currentHighlightPct + "%";
 
   // 추천값이 세부 조정 슬라이더에도 반영됐다는 걸 바로 보여주기 위해 패널을 펼친다
   if (advancedPanel.classList.contains("hidden")) {
@@ -243,6 +332,11 @@ function renderPreview() {
   const result = applyFilter(previewImageData, currentFilter, currentIntensity, {
     grainPct: currentGrainPct,
     vignettePct: currentVignettePct,
+    exposureOffset: currentExposureOffset,
+    saturationPct: currentSaturationPct,
+    contrastPct: currentContrastPct,
+    wbShift: currentColorTempShift,
+    highlightPct: currentHighlightPct,
   });
   previewOutCtx.putImageData(result, 0, 0);
   ctxAfter.drawImage(
@@ -262,6 +356,11 @@ function renderFull() {
     const result = applyFilter(originalImageData, currentFilter, currentIntensity, {
       grainPct: currentGrainPct,
       vignettePct: currentVignettePct,
+      exposureOffset: currentExposureOffset,
+      saturationPct: currentSaturationPct,
+      contrastPct: currentContrastPct,
+      wbShift: currentColorTempShift,
+      highlightPct: currentHighlightPct,
     });
     ctxAfter.putImageData(result, 0, 0);
     statusText.textContent = "";
